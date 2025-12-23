@@ -1,24 +1,62 @@
-# 可执行文件
-multi-io
+# Multi-I/O TCP Server Suite - .gitignore
 
-# 编译生成的中间文件
+# 编译输出目录
+/build/
+/Server/
+
+# 可执行文件（根目录下的旧可执行文件）
+/multi-io
+/reactor
+/mul_port_client_epoll
+/webserver
+
+# 目标文件
 *.o
+*.a
+*.so
 
-# 编辑器生成的临时文件
-*~
+# 编辑器和IDE相关文件
 *.swp
 *.swo
-*.vscode
-# 系统生成的文件
+*~
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# 系统生成文件
 .DS_Store
 Thumbs.db
 
 # 日志文件
 *.log
+server.log
+nohup.out
+
+# 临时文件
+*.tmp
+*.temp
+*.bak
+
+# 测试和覆盖率报告
+*.gcno
+*.gcda
+*.gcov
+coverage/
 
 # 配置文件（如果包含敏感信息）
 # config.h
 
-# 其他临时文件
-*.tmp
-*.temp
+# 其他构建相关文件
+.deps/
+.libs/
+
+# 文档生成文件
+*.pdf
+*.html
+*.tex
+
+# 打包文件
+*.tar.gz
+*.zip
+*.rar
