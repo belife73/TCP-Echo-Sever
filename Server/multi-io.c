@@ -185,6 +185,19 @@ void run_multi_thread(int sockfd)
     }
 }
 
+// 清理客户端连接（select模式）
+static void cleanup_connection_select(int fd, fd_set *read_fds, int *max_fd)
+{
+    close(fd);
+    FD_CLR(fd, read_fds);
+    if (fd == *max_fd) {
+        // 更新max_fd
+        while (*max_fd > 0 && !FD_ISSET(*max_fd, read_fds)) {
+            (*max_fd)--;
+        }
+    }
+}
+
 // select多路复用模式
 void run_select(int sockfd)
 {
@@ -238,23 +251,10 @@ void run_select(int sockfd)
                 
                 if (count == 0) {
                     printf("Client %d disconnected\n", fd);
-                    close(fd);
-                    FD_CLR(fd, &read_fds);
-                    if (fd == max_fd) {
-                        // 更新max_fd
-                        while (max_fd > 0 && !FD_ISSET(max_fd, &read_fds)) {
-                            max_fd--;
-                        }
-                    }
+                    cleanup_connection_select(fd, &read_fds, &max_fd);
                 } else if (count < 0) {
                     perror("recv error");
-                    close(fd);
-                    FD_CLR(fd, &read_fds);
-                    if (fd == max_fd) {
-                        while (max_fd > 0 && !FD_ISSET(max_fd, &read_fds)) {
-                            max_fd--;
-                        }
-                    }
+                    cleanup_connection_select(fd, &read_fds, &max_fd);
                 } else {
                     buffer[count] = '\0';
                     printf("Received from client %d: %s (count: %zd)\n", fd, buffer, count);
@@ -263,21 +263,25 @@ void run_select(int sockfd)
                     ssize_t sent = send(fd, buffer, count, 0);
                     if (sent < 0) {
                         perror("send error");
-                        close(fd);
-                        FD_CLR(fd, &read_fds);
-                        if (fd == max_fd) {
-                            while (max_fd > 0 && !FD_ISSET(max_fd, &read_fds)) {
-                                max_fd--;
-                            }
-                        }
+                        cleanup_connection_select(fd, &read_fds, &max_fd);
+                    } else {
+                        printf("Sent to client %d: %s (count: %zd)\n", fd, buffer, sent);
                     }
-                    printf("Sent to client %d: %s (count: %zd)\n", fd, buffer, sent);
                 }
                 
                 nready--;
             }
         }
     }
+}
+
+// 清理客户端连接（poll模式）
+static void cleanup_connection_poll(int index, struct pollfd *fds, int *nfds)
+{
+    close(fds[index].fd);
+    // 从数组中移除客户端
+    fds[index] = fds[*nfds - 1];
+    (*nfds)--;
 }
 
 // poll多路复用模式
@@ -338,16 +342,11 @@ void run_poll(int sockfd)
                 
                 if (count == 0) {
                     printf("Client %d disconnected\n", fds[i].fd);
-                    close(fds[i].fd);
-                    // 从数组中移除客户端
-                    fds[i] = fds[nfds - 1];
-                    nfds--;
+                    cleanup_connection_poll(i, fds, &nfds);
                     i--; // 重新检查当前位置
                 } else if (count < 0) {
                     perror("recv error");
-                    close(fds[i].fd);
-                    fds[i] = fds[nfds - 1];
-                    nfds--;
+                    cleanup_connection_poll(i, fds, &nfds);
                     i--;
                 } else {
                     buffer[count] = '\0';
@@ -357,9 +356,7 @@ void run_poll(int sockfd)
                     ssize_t sent = send(fds[i].fd, buffer, count, 0);
                     if (sent < 0) {
                         perror("send error");
-                        close(fds[i].fd);
-                        fds[i] = fds[nfds - 1];
-                        nfds--;
+                        cleanup_connection_poll(i, fds, &nfds);
                         i--;
                     } else {
                         printf("Sent to client %d: %s (count: %zd)\n", fds[i].fd, buffer, sent);
@@ -370,6 +367,13 @@ void run_poll(int sockfd)
             }
         }
     }
+}
+
+// 清理客户端连接（epoll模式）
+static void cleanup_connection_epoll(int epollfd, int clientfd)
+{
+    epoll_ctl(epollfd, EPOLL_CTL_DEL, clientfd, NULL);
+    close(clientfd);
 }
 
 // epoll多路复用模式（Linux特有）
@@ -459,16 +463,14 @@ void run_epoll(int sockfd)
                     ssize_t count = recv(clientfd, buffer, MAX_BUF, 0);
                     if (count == 0) {
                         printf("Client %d disconnected\n", clientfd);
-                        epoll_ctl(epollfd, EPOLL_CTL_DEL, clientfd, NULL);
-                        close(clientfd);
+                        cleanup_connection_epoll(epollfd, clientfd);
                         break;
                     } else if (count < 0) {
                         if (errno == EAGAIN || errno == EWOULDBLOCK) {
                             break; // 没有更多数据
                         }
                         perror("recv error");
-                        epoll_ctl(epollfd, EPOLL_CTL_DEL, clientfd, NULL);
-                        close(clientfd);
+                        cleanup_connection_epoll(epollfd, clientfd);
                         break;
                     }
                     
@@ -484,8 +486,7 @@ void run_epoll(int sockfd)
                             break;
                         }
                         perror("send error");
-                        epoll_ctl(epollfd, EPOLL_CTL_DEL, clientfd, NULL);
-                        close(clientfd);
+                        cleanup_connection_epoll(epollfd, clientfd);
                         break;
                     }
                     printf("Sent to client %d: %s (count: %zd)\n", clientfd, buffer, sent);
